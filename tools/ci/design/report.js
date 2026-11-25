@@ -15,7 +15,9 @@ const judge = (m) => {
   if (m.small.length) bad.push(`текст < 12 px: ${m.small.length}`);
   if (m.sizes.length > 7) bad.push(`размеров шрифта ${m.sizes.length} (> 7)`);
   if (m.heavy.length) bad.push(`начертания 500/900: ${m.heavy.length}`);
-  if (m.smallTargets.length) bad.push(`нажимаемое < 44 px: ${m.smallTargets.length}`);
+  // «Мышь» (pointer: fine; эмулятор так бывает): правила сайта для пальца не включены — зоны касания здесь не считаем,
+  // их считает замер в Chromium с касанием (tools/ci/design/chromium.py, задание «Мост в Chromium»)
+  if (m.smallTargets.length && m.pointer !== 'fine') bad.push(`нажимаемое < 44 px: ${m.smallTargets.length}`);
   if (m.clipped.length) bad.push(`обрезано: ${m.clipped.length}`);
   if (m.left != null && m.left < 12) bad.push(`отступ слева ${m.left} px`);
   if (m.fixedTop > 40) bad.push(`закреплено ${m.fixedTop} % первого экрана (> 40)`);
@@ -33,7 +35,8 @@ function html(results) {
 <div class="shots">${r.shots.map((f) => `<a href="${e(f)}"><img src="${e(f)}" alt="${e(r.what)}" loading="lazy"></a>`).join('')}</div>
 <div class="m"><p class="${r.bad.length ? 'bad' : 'ok'}">${r.bad.length ? e(r.bad.join('; ')) : 'Замечаний по правилам нет'}</p>
 <p>Ширина ${e(m.width)} px · экранов ${e(m.screens)} · размеры шрифта: ${e((m.sizes || []).join(', '))} · начертания: ${e((m.weights || []).join(', '))} · отступы ${e(m.left)} / ${e(m.right)} px · закреплено ${e(m.fixedTop)} % → ${e(m.fixedAfter)} %</p>
-${list('Текст < 12 px', m.small)}${list('500/900', m.heavy)}${list('Нажимаемое < 44 px', m.smallTargets)}${list('Обрезано', m.clipped)}</div></section>`;
+${m.pointer === 'fine' ? '<p><b>Указатель — мышь (pointer: fine):</b> правила сайта для пальца не включены, зоны касания ниже — без них; на телефоне — см. замер в Chromium с касанием.</p>' : ''}
+${list('Текст < 12 px', m.small)}${list('500/900', m.heavy)}${list('Нажимаемое < 44 px', m.smallTargets)}${list('Исключения дизайнера (< 44, не замечание)', m.exempt)}${list('Обрезано', m.clipped)}${list('Обрезано допустимо', m.clippedOk)}</div></section>`;
     })
     .join('\n');
   return `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>Дизайн — ${e(NAME)}</title>
@@ -61,8 +64,10 @@ fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, 'measure.json'), JSON.stringify({ name: NAME, at: new Date().toISOString(), screens: results }, null, 1));
 fs.writeFileSync(path.join(OUT, 'index.html'), html(results));
 const withIssues = results.filter((r) => r.bad.length).length;
+const ptr = [...new Set(results.map((r) => r.m && r.m.pointer).filter(Boolean))].join('/');
+const ptrNote = ptr === 'fine' ? ' (указатель — мышь: зоны касания не считаем, см. «Chromium, палец»)' : ptr ? ` (указатель — ${ptr === 'coarse' ? 'палец' : ptr})` : '';
 const line = results.length
-  ? `${NAME}: ${results.length} экранов, замечания по правилам design/specs — на ${withIssues}`
+  ? `${NAME}: ${results.length} экранов${ptrNote}, замечания по правилам design/specs — на ${withIssues}`
   : `${NAME}: снимков нет — DesignTest не дошёл до экранов (см. design-*.txt в артефакте)`;
 console.log(`== ${line}`);
 for (const r of results) console.log(`${String(r.path).padEnd(28)} ${r.bad.join('; ') || 'ок'}`);
@@ -70,7 +75,7 @@ const esc = (s) => String(s).replace(/%/g, '%25');
 if (process.env.GITHUB_ACTIONS) {
   const lines = results.map((r) => {
     const m = r.m || {};
-    const ex = [...(m.small || []).slice(0, 2), ...(m.smallTargets || []).slice(0, 2), ...(m.clipped || []).slice(0, 1)];
+    const ex = [...(m.small || []).slice(0, 2), ...(m.pointer === 'fine' ? [] : (m.smallTargets || []).slice(0, 2)), ...(m.clipped || []).slice(0, 1)];
     return `${r.path} — ${r.bad.join('; ') || 'ок'}${ex.length ? ` (напр.: ${ex.join('; ')})` : ''}`;
   });
   const text = `${line}. Снимки и index.html — артефакт design-…\n${lines.join('\n')}`.slice(0, 6000);

@@ -42,14 +42,18 @@ adb shell settings put system font_scale 1.0
   echo "== экран"; adb shell wm size; adb shell wm density
   echo "== Android"; adb shell getprop ro.build.version.release; adb shell getprop ro.build.version.sdk
   echo "== WebView"; adb shell dumpsys webviewupdate | grep -iE "current webview package|version" | head -5
+  # Устройства ввода: мышь, стилус или тачпад — и WebView считает указатель «мышью» (pointer: fine), правила сайта для
+  # пальца не включаются (замер DesignTest это отмечает)
+  echo "== Ввод"; adb shell dumpsys input | tr -d '\r' | grep -E "^ +[0-9]+: |Sources:" | head -40
 } | tee "$OUT/device.txt"
+FINE=$(adb shell dumpsys input | tr -d '\r' | grep -E "Sources:" | grep -cE "MOUSE|STYLUS|TOUCHPAD|TRACKBALL" || true)
 # Версия Android и WebView — отметкой на странице прогона (видно без входа в GitHub)
 WV=$(adb shell dumpsys webviewupdate 2>/dev/null | tr -d '\r' | grep -m1 -i "current webview package" | sed 's/.*: *//')
 WV_MAJOR=$(echo "$WV" | sed -n 's/.*, *\([0-9]*\)\..*/\1/p')
 if [ -n "$WV_MAJOR" ] && [ "$WV_MAJOR" -lt "$MIN_WV" ]; then
   echo "::notice title=$(prop "${CC_NAME:-Эмулятор}") · старый WebView::WebView $WV_MAJOR (сайту нужен $MIN_WV+): приложение показывает экран «Actualizá Android System WebView» — его и проверяем (t09); проверки сайта пропускаются"
 fi
-echo "::notice title=$(prop "${CC_NAME:-Эмулятор}")::Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r')), WebView ${WV:-?}"
+echo "::notice title=$(prop "${CC_NAME:-Эмулятор}")::Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r')), WebView ${WV:-?}; устройств ввода «мышь/стилус/тачпад» — ${FINE:-?}"
 
 # logcat — весь прогон; видео — кусками по 170 с (screenrecord пишет не больше 3 минут за раз)
 adb logcat -c || true

@@ -80,6 +80,15 @@ jobs:
       - name: bridge_test.py
         # localhost, а не 127.0.0.1: тест не пускает страницу ни на какие адреса, кроме localhost
         run: mkdir -p ci-out/bridge && SHOTS=ci-out/bridge python tools/bridge_test.py app/src/main/kotlin/ar/canastacerca/MainActivity.kt http://localhost:3077
+      # Дизайн «как на телефоне» (D96): тот же замер и 12 экранов, что DesignTest, но с касанием (pointer: coarse) — в
+      # эмуляторе WebView бывает «мышь», и правила сайта для пальца там не включаются. Отметка «Дизайн · Chromium, палец»
+      - name: Дизайн — Chromium, палец (412 и 360 dp)
+        if: always()
+        run: |
+          for dp in 412 360; do
+            python tools/ci/design/chromium.py http://localhost:3077 "ci-out/design-chromium/$dp" "$dp" > "ci-out/design-chromium-$dp.txt" || true
+            node tools/ci/design/report.js "ci-out/design-chromium-$dp.txt" "ci-out/design-chromium/$dp" "Chromium, палец, $dp dp" || true
+          done
       - uses: actions/upload-artifact@v6
         if: always()
         with:

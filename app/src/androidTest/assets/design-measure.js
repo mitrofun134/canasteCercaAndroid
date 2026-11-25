@@ -4,6 +4,11 @@
 //                     500 и 900 нет, обрезанного текста нет, боковой отступ 16 px;
 //   ESPACIO.md §7, MOVIL-COMPACTO.md §12 (D60) — нажимаемое от 44 px;
 //   ESPACIO.md — закреплённое (шапка, полосы, меню) на телефоне не больше 40 % первого экрана и 18 % после прокрутки.
+// Вердикт дизайнера design/reviews/android-2026-11-25.md: зона касания — с ::before/::after (отрицательный inset) и со
+// строкой-<label> вокруг галочки; ряд с прокруткой зону режет; исключения §1.3 (ⓘ и ссылка в строке текста, день в графике
+// недели, точки находок) — отдельно, не замечание; обрезанные имена товаров и рецептов в карточках и хвост адреса в шапке
+// (§2) — допустимо, тоже отдельно. pointer — палец или мышь: в эмуляторе WebView бывает «мышь» (pointer: fine), и правила
+// сайта @media (pointer: coarse) тогда не включаются — зоны на телефоне больше.
 // Считается первые три экрана страницы. Возвращает числа и примеры — без оценок «хорошо/плохо» (их ставит report).
 (function measure() {
   const W = innerWidth;
@@ -29,6 +34,59 @@
     return `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${cls}${txt ? ` «${txt}»` : ''}`;
   };
   const isLogo = (el) => !!el.closest('[class*="logo"], [class*="Logo"]');
+  const pointer = matchMedia('(pointer: coarse)').matches ? 'coarse' : matchMedia('(pointer: fine)').matches ? 'fine' : 'none';
+  // Исключения §1.3: [селектор, почему]
+  const EXEMPT = [
+    ['.cat-how-btn', 'ⓘ в строке текста'],
+    ['.deals-foot a', 'ссылка в абзаце'],
+    ['button.b3-g', 'день в графике недели'],
+    ['.hz-dots button', 'точки находок'],
+  ];
+  // Обрезка, которая допустима (§2): имена в карточках — полное имя на своей странице
+  const CLIP_OK = '.pname, .hc-name, .rc-name, .nr-c';
+  const pxv = (v) => (/^-?[\d.]+px$/.test(v) ? parseFloat(v) : null);
+  const n1 = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
+  // Зона касания: коробка, строка-<label> вокруг галочки, ::before/::after с отрицательным inset; то, что выходит за
+  // коробку, режут предки с overflow (ряд с прокруткой), саму коробку — нет
+  const zoneOf = (el) => {
+    const r = el.getBoundingClientRect();
+    let z = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    const grow = (x) => {
+      z = { l: Math.min(z.l, x.l), t: Math.min(z.t, x.t), r: Math.max(z.r, x.r), b: Math.max(z.b, x.b) };
+    };
+    if (el.tagName === 'INPUT' && /^(checkbox|radio)$/.test(el.type)) {
+      const lab = el.closest('label');
+      if (lab) {
+        const lr = lab.getBoundingClientRect();
+        grow({ l: lr.left, t: lr.top, r: lr.right, b: lr.bottom });
+      }
+    }
+    if (getComputedStyle(el).position !== 'static') {
+      for (const pe of ['::before', '::after']) {
+        const ps = getComputedStyle(el, pe);
+        if (!ps.content || ps.content === 'none' || ps.content === 'normal' || ps.display === 'none') continue;
+        if (ps.position !== 'absolute' || ps.pointerEvents === 'none') continue;
+        const t = pxv(ps.top), l = pxv(ps.left), rr = pxv(ps.right), bb = pxv(ps.bottom);
+        if (t === null || l === null || rr === null || bb === null) continue;
+        grow({ l: r.left + l, t: r.top + t, r: r.right - rr, b: r.bottom - bb });
+      }
+    }
+    for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+      const ar = a.getBoundingClientRect();
+      if (cs.overflowX !== 'visible') z = { ...z, l: Math.max(z.l, Math.min(ar.left, r.left)), r: Math.min(z.r, Math.max(ar.right, r.right)) };
+      if (cs.overflowY !== 'visible') z = { ...z, t: Math.max(z.t, Math.min(ar.top, r.top)), b: Math.min(z.b, Math.max(ar.bottom, r.bottom)) };
+    }
+    return { w: z.r - z.l, h: z.b - z.t };
+  };
+  const ctx2d = document.createElement('canvas').getContext('2d');
+  // Адрес в шапке: обрезан хвост — допустимо, не влезает первое слово («Belgrano…») — нет (§2)
+  const firstWordFits = (el) => {
+    const w = (el.textContent || '').trim().split(/\s+/)[0] || '';
+    ctx2d.font = getComputedStyle(el).font;
+    return ctx2d.measureText(w).width <= el.clientWidth + 1;
+  };
 
   // Текст: размеры и начертания, мелкий текст, боковые отступы
   const sizes = {};
@@ -67,6 +125,7 @@
 
   // Нажимаемое меньше 44 px (ссылка внутри строки текста — не в счёт)
   const smallTargets = [];
+  const exempt = [];
   let targets = 0;
   for (const el of document.querySelectorAll('a[href], button, [role="button"], input:not([type="hidden"]), select, textarea, summary, label[for]')) {
     if (!visible(el) || el.closest('[aria-hidden="true"], [inert]')) continue;
@@ -77,11 +136,18 @@
     const cs = getComputedStyle(el);
     if (el.tagName === 'A' && cs.display === 'inline' && el.parentElement && el.parentElement.innerText.trim().length > el.innerText.trim().length + 3) continue;
     targets++;
-    if ((r.height < 44 || r.width < 44) && smallTargets.length < 12) smallTargets.push(`${label(el)} ${Math.round(r.width)}×${Math.round(r.height)}`);
+    const z = zoneOf(el);
+    if (z.h >= 43.95 && z.w >= 43.95) continue;
+    const what = `${label(el)} ${n1(z.w)}×${n1(z.h)}`;
+    const ex = EXEMPT.find(([sel]) => el.matches(sel));
+    if (ex) {
+      if (exempt.length < 8) exempt.push(`${what} — ${ex[1]}`);
+    } else if (smallTargets.length < 12) smallTargets.push(what);
   }
 
   // Обрезанный текст: многоточие или line-clamp, а текст не влез
   const clipped = [];
+  const clippedOk = [];
   for (const el of document.querySelectorAll('body *')) {
     const cs = getComputedStyle(el);
     const clamp = cs.webkitLineClamp && cs.webkitLineClamp !== 'none';
@@ -90,7 +156,13 @@
     const r = el.getBoundingClientRect();
     if (r.top + sy > LIM) continue;
     if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
-      if (clipped.length < 10) clipped.push(label(el));
+      if (el.matches(CLIP_OK)) {
+        if (clippedOk.length < 6) clippedOk.push(label(el));
+      } else if (el.matches('.hchip-b') && firstWordFits(el)) {
+        if (clippedOk.length < 6) clippedOk.push(`${label(el)} — хвост адреса`);
+      } else if (clipped.length < 10) {
+        clipped.push(el.matches('.hchip-b') ? `${label(el)} — первое слово не влезает` : label(el));
+      }
     }
   }
 
@@ -111,6 +183,7 @@
   return {
     width: W,
     height: vh,
+    pointer,
     sideScroll: Math.max(0, document.documentElement.scrollWidth - W),
     screens: Math.round((document.documentElement.scrollHeight / vh) * 10) / 10,
     sizes: Object.keys(sizes).map(Number).sort((a, b) => a - b),
@@ -119,7 +192,9 @@
     heavy,
     targets,
     smallTargets,
+    exempt,
     clipped,
+    clippedOk,
     left: left === Infinity ? null : Math.round(left),
     right: right === Infinity ? null : Math.round(right),
     fixedTop: fixedShare(),

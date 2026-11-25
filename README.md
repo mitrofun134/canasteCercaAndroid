@@ -160,6 +160,11 @@ build id Crashlytics). Отчёты шлёт только release; debug — н�
   `design/specs` сайта (`assets/design-measure.js`: текст от 12 px, не больше 7 размеров, без 500 и 900, нажимаемое от
   44 px, обрезанный текст, закреплённое ≤ 40 % / 18 %). `tools/ci/design/report.js` — `index.html`, отметка «Дизайн» на
   странице прогона, таблица в сводке; артефакт `design-android14-412`. На Mac — `tools/ci/design-pull.command`.
+  Замер учитывает вердикт дизайнера (`design/reviews/android-2026-11-25.md`): зона касания — с `::before`/`::after` и
+  строкой-`label` вокруг галочки, ряд с прокруткой её режет; исключения §1.3 и допустимая обрезка §2 — отдельными
+  списками, не замечаниями. В эмуляторе WebView бывает «мышь» (`pointer: fine`, прогон 13: правила сайта для пальца не
+  включились) — тогда зоны касания там не считаются, а считает **«Дизайн · Chromium, палец»**: те же 12 экранов на 412
+  и 360 dp в Chromium с касанием (`tools/ci/design/chromium.py`, задание «Мост в Chromium», артефакт `bridge`).
 - **Тест-кейсы QA P0/P1 в CI** (ГД 25.11) — в том же workflow, два задания. Кейсы — строки `qa/TEST-CASES.md` сайта
   с P0 или P1 (`tools/ci/qa/cases.js`), автотесты — те же, что у QA, по номеру кейса в имени. «UI» и «e2e» — внутри
   приложения на эмуляторе Android 14: `tools/ci/qa/android-preload.js` подменяет `launch`, `openPage` и `start` из
