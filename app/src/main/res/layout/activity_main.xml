@@ -50,21 +50,6 @@
         </FrameLayout>
     </ar.canastacerca.SitePull>
 
-    <!-- Пока сайт не нарисовал первый кадр: Firu вместо белого экрана -->
-    <FrameLayout
-        android:id="@+id/loading"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@color/canasta_background">
-
-        <ImageView
-            android:layout_width="160dp"
-            android:layout_height="160dp"
-            android:layout_gravity="center"
-            android:importantForAccessibility="no"
-            android:src="@drawable/ic_launcher_foreground" />
-    </FrameLayout>
-
     <ProgressBar
         android:id="@+id/progress"
         style="?android:attr/progressBarStyleHorizontal"
@@ -248,4 +233,16 @@
         </LinearLayout>
     </ScrollView>
     </FrameLayout>
+
+    <!-- Заставка с Firu (T13, design/specs/ARRANQUE.md): сюда MainActivity.showSplash кладёт прозрачный WebView с
+         assets/splash/splash.html — на всё окно, как системная заставка: её кадр 0 совпадает пиксель в пиксель (круг
+         по центру экрана). Где логотип шапки сайта, MainActivity пересчитывает в координаты этого окна.
+         Синий фон — пока splash.html не начала выход; при тёплом запуске заставки нет (gone) -->
+    <FrameLayout
+        android:id="@+id/loading"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/canasta_celeste"
+        android:clickable="true"
+        android:focusable="false" />
 </FrameLayout>

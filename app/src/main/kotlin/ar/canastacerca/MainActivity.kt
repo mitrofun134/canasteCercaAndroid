@@ -1,6 +1,7 @@
 package ar.canastacerca
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -35,6 +36,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -46,7 +48,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
@@ -61,6 +65,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /**
  * Приложение — оболочка над сайтом Canasta Cerca: один WebView на весь экран.
@@ -79,7 +84,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var pull: SitePull
     private lateinit var statusBg: View
     private lateinit var content: View
-    private lateinit var loading: View
+    private lateinit var loading: FrameLayout
     private lateinit var progress: ProgressBar
     private lateinit var errorPanel: View
     private lateinit var errorDetail: TextView
@@ -131,7 +136,27 @@ class MainActivity : ComponentActivity() {
      * (cc-home-snap), которая ещё не нажимается: на слабом телефоне — секунды «зависшего» экрана.
      */
     private val readyCheck = Runnable { checkReady() }
-    private val splashTimeout = Runnable { hideSplash() }
+    private val splashTimeout = Runnable { leaveSplash(null) }
+
+    /**
+     * Заставка с Firu (T13, design/specs/ARRANQUE.md §4): прозрачный WebView с assets/splash/splash.html поверх сайта, в
+     * R.id.loading. null — заставки нет: тёплый запуск, уже ушла, экран ошибки или старого WebView.
+     */
+    private var splashWeb: WebView? = null
+
+    /** Системную заставку держим, пока splash.html не нарисовала первый кадр (их кадр 0 одинаковый — склейки не видно). */
+    private var keepSystemSplash = false
+    private val releaseSystemSplash = Runnable { keepSystemSplash = false }
+
+    /** Когда splash.html показалась на экране: выход — не раньше SPLASH_MIN_MS от этого, чтобы не оборвать прыжок Firu. */
+    private var splashShownAt = 0L
+
+    /** Выход заставки уже назначен: второй ready() и таймаут ничего не делают. */
+    private var splashLeaving = false
+
+    /** SPLASH_MAX_MS после первого кадра сайта уже отсчитывается. */
+    private var splashTimerOn = false
+    private val removeSplashLater = Runnable { removeSplash() }
 
     /** Сайт не отвечает на касания (onRenderProcessUnresponsive): с какого сигнала; 0 — отвечает. */
     private var unresponsiveSince = 0L
@@ -190,6 +215,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Системная заставка (T13): кадр 0 — синий, жёлтый круг и Firu; держим её, пока splash.html не нарисуется
+        val systemSplash = installSplashScreen()
         // Строка состояния — в цвет шапки сайта (светлые значки), панель навигации — белая, как нижнее меню сайта
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -209,6 +236,9 @@ class MainActivity : ComponentActivity() {
         serverInput = findViewById(R.id.server_input)
         updatePanel = findViewById(R.id.update)
         freeze = findViewById(R.id.freeze)
+        systemSplash.setKeepOnScreenCondition { keepSystemSplash }
+        // Под системной заставкой уже тот же кадр splash.html — убираем её сразу, без системного затухания
+        systemSplash.setOnExitAnimationListener { it.remove() }
 
         // Сайт — между строкой состояния и панелью навигации, а с открытой клавиатурой — над ней
         ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(R.id.root)) { _, insets ->
@@ -236,7 +266,12 @@ class MainActivity : ComponentActivity() {
 
         // Старый WebView: сайт не грузим — экран «Actualizá …». После обновления WebView из Play система сама
         // перезапускает приложение (процессы со старым WebView завершаются), и сайт откроется как обычно
-        if (oldWebView != null) return
+        if (oldWebView != null) {
+            hideSplash()
+            return
+        }
+        // Холодный запуск — заставка с Firu; тёплый (экран пересоздан: шрифт, процесс сайта) — сразу сайт (ARRANQUE §2)
+        if (savedInstanceState == null && updatePanel.visibility != View.VISIBLE) showSplash() else hideSplash()
         val link = linkFrom(intent)
         when {
             savedInstanceState == null && link != null -> web.loadUrl(link)
@@ -542,18 +577,166 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    /** Скрипты сайта выполнились (readyState ≠ loading) — Firu прочь; нет — спросим через 100 мс. */
+    /* ---------- Заставка с Firu (T13, design/specs/ARRANQUE.md §4; T11, docs/specs/carga.md §5) ---------- */
+
+    /**
+     * Холодный запуск: поверх сайта — второй WebView, прозрачный, с assets/splash/splash.html (анимация дизайнера, без
+     * сети). Язык — телефона (сайт ещё не открыт); выключены анимации в телефоне — кадр без движения (still=1).
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun showSplash() {
+        val v = runCatching { WebView(this) }.getOrNull() ?: return hideSplash()
+        splashWeb = v
+        splashLeaving = false
+        splashTimerOn = false
+        keepSystemSplash = true
+        main.postDelayed(releaseSystemSplash, SYSTEM_SPLASH_MAX_MS)
+        splashShownAt = SystemClock.elapsedRealtime()
+        v.setBackgroundColor(Color.TRANSPARENT)
+        v.isVerticalScrollBarEnabled = false
+        v.isHorizontalScrollBarEnabled = false
+        v.overScrollMode = View.OVER_SCROLL_NEVER
+        // Строку «Buscando…» диктор не читает: сайт сам скажет «Cargando…» (W398)
+        v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        v.settings.javaScriptEnabled = true
+        v.settings.textZoom = 100
+        v.webViewClient = object : WebViewClient() {
+            // Первый кадр splash.html готов: системную заставку можно убирать (под ней тот же кадр)
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                if (view !== splashWeb) return
+                splashShownAt = SystemClock.elapsedRealtime()
+                main.removeCallbacks(releaseSystemSplash)
+                keepSystemSplash = false
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+            // Процесс страниц у обоих WebView общий: его падение разбирает SiteClient; заставку — просто убрать
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (view === splashWeb) main.post { hideSplash() }
+                return true
+            }
+        }
+        loading.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        loading.setBackgroundColor(ContextCompat.getColor(this, R.color.canasta_celeste))
+        loading.visibility = View.VISIBLE
+        splashBars(true)
+        val lang = Locale.getDefault().language.take(2).ifEmpty { "es" }
+        val still = if (ValueAnimator.areAnimatorsEnabled()) "" else "&still=1"
+        v.loadUrl("$SPLASH_URL?lang=$lang$still")
+    }
+
+    /** Панель навигации на время заставки — синяя со светлыми значками, потом — белая, как нижнее меню сайта. */
+    private fun splashBars(on: Boolean) {
+        findViewById<View>(R.id.root).setBackgroundColor(
+            ContextCompat.getColor(this, if (on) R.color.canasta_celeste else R.color.canasta_card),
+        )
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !on
+    }
+
+    /** Первый кадр сайта нарисован: ждём ready() не дольше SPLASH_MAX_MS (как раньше Firu). */
+    private fun armSplashTimeout() {
+        if (splashTimerOn || splashLeaving || loading.visibility != View.VISIBLE) return
+        splashTimerOn = true
+        main.postDelayed(splashTimeout, SPLASH_MAX_MS)
+    }
+
+    /**
+     * Сайт загрузил скрипты (readyState ≠ loading). С каркасом W398 он сам скажет CanastaApp.ready() — ждём его; старая
+     * сборка сайта без ready() (или телефон без моста) — заставка уходит сразу, как раньше уходил Firu (T11 п. 3).
+     */
     private fun checkReady() {
-        if (webGone || loading.visibility != View.VISIBLE) return
-        web.evaluateJavascript("document.readyState") { state ->
-            if (state != "\"loading\"") hideSplash() else main.postDelayed(readyCheck, 100L)
+        if (webGone || loading.visibility != View.VISIBLE || splashLeaving) return
+        web.evaluateJavascript(READY_STATE) { state ->
+            when (state) {
+                "\"loading\"" -> main.postDelayed(readyCheck, 100L)
+                "\"waits\"" -> Unit
+                else -> leaveSplash(null)
+            }
         }
     }
 
+    /**
+     * Выход заставки: info — где логотип шапки сайта ({x, y, size, radius, header}, CSS px) — солнце летит в него, синий
+     * сворачивается в шапку (~620 мс); null — просто затухание 200 мс. Не раньше SPLASH_MIN_MS от показа заставки.
+     */
+    private fun leaveSplash(info: JSONObject?) {
+        val v = splashWeb
+        if (v == null) {
+            hideSplash()
+            return
+        }
+        if (splashLeaving) return
+        splashLeaving = true
+        main.removeCallbacks(readyCheck)
+        main.removeCallbacks(splashTimeout)
+        val wait = (SPLASH_MIN_MS - (SystemClock.elapsedRealtime() - splashShownAt)).coerceAtLeast(0L)
+        main.postDelayed({
+            if (splashWeb !== v) return@postDelayed
+            // Синий под заставкой — прочь: на выходе синий splash.html сворачивается в шапку, под ним — сайт
+            loading.setBackgroundColor(Color.TRANSPARENT)
+            val target = info?.let { splashTarget(it, v) }
+            v.evaluateJavascript("window.splashExit && window.splashExit(${target ?: "null"})", null)
+            splashBars(false)
+            main.postDelayed(removeSplashLater, if (target != null) SPLASH_EXIT_MS else SPLASH_FADE_MS)
+        }, wait)
+    }
+
+    /** Заставку — сразу (экран ошибки, старый WebView, тёплый запуск). */
     private fun hideSplash() {
         main.removeCallbacks(readyCheck)
         main.removeCallbacks(splashTimeout)
+        main.removeCallbacks(removeSplashLater)
+        main.removeCallbacks(releaseSystemSplash)
+        keepSystemSplash = false
+        removeSplash()
+    }
+
+    private fun removeSplash() {
+        val v = splashWeb
+        splashWeb = null
         loading.visibility = View.GONE
+        if (v != null) {
+            loading.removeView(v)
+            v.destroy()
+            splashBars(false)
+        }
+    }
+
+    /** {x, y, size, radius, header} от сайта (W419) — только числа; чего-то нет или не число — null (затухание). */
+    private fun splashRect(o: JSONObject?): JSONObject? {
+        if (o == null) return null
+        val out = JSONObject()
+        for (k in listOf("x", "y", "size", "header", "radius")) {
+            val n = o.optDouble(k, Double.NaN)
+            if (n.isNaN() || n.isInfinite() || n < 0 || n > 10_000) {
+                if (k == "radius") continue
+                return null
+            }
+            out.put(k, n)
+        }
+        return out
+    }
+
+    /**
+     * Логотип шапки — из CSS px сайта в CSS px заставки: заставка на всё окно (как системная), сайт — ниже строки
+     * состояния; при «Letra grande» CSS px сайта не равен dp (W239) — множитель из масштаба страницы.
+     */
+    @Suppress("DEPRECATION")
+    private fun splashTarget(r: JSONObject, splash: WebView): String {
+        val density = resources.displayMetrics.density
+        val k = (web.scale / density).takeIf { it in 0.3f..5f } ?: 1f
+        val site = IntArray(2).also { web.getLocationInWindow(it) }
+        val own = IntArray(2).also { splash.getLocationInWindow(it) }
+        val dx = (site[0] - own[0]) / density
+        val dy = (site[1] - own[1]) / density
+        val out = JSONObject()
+            .put("x", r.getDouble("x") * k + dx)
+            .put("y", r.getDouble("y") * k + dy)
+            .put("size", r.getDouble("size") * k)
+            .put("header", r.getDouble("header") * k + dy)
+        if (r.has("radius")) out.put("radius", r.getDouble("radius") * k)
+        return out.toString()
     }
 
     /* ---------- Флаги и обязательное обновление (docs/specs/mobile.md §3.6) ---------- */
@@ -675,6 +858,7 @@ class MainActivity : ComponentActivity() {
         }
         val min = appConfig.optJSONObject("minVersion")?.opt("android")
         updatePanel.visibility = if (belowMin(min)) View.VISIBLE else View.GONE
+        if (updatePanel.visibility == View.VISIBLE) hideSplash()
     }
 
     /**
@@ -776,6 +960,12 @@ class MainActivity : ComponentActivity() {
         val call = msg.optString("call")
         if (call == "haptic") {
             web.post { haptic() }
+            return
+        }
+        // Сайт нарисовал каркас (W398) — заставка уходит; в arg — где логотип шапки (W419), без него — затухание
+        if (call == "ready") {
+            val info = splashRect(msg.optJSONObject("arg"))
+            main.post { if (splashWeb != null) leaveSplash(info) }
             return
         }
         val ok = when (call) {
@@ -923,6 +1113,12 @@ class MainActivity : ComponentActivity() {
                 haptic: function (kind) {
                   var n = nativeBridge();
                   if (n) n.postMessage(JSON.stringify({ call: 'haptic', arg: { kind: String(kind || 'tap') } }));
+                },
+                ready: function (info) {
+                  var n = nativeBridge();
+                  var r = info;
+                  if (typeof r === 'string') { try { r = JSON.parse(r); } catch (err) { r = null; } }
+                  if (n) n.postMessage(JSON.stringify({ call: 'ready', arg: r && typeof r === 'object' ? r : null }));
                 }
               };
               if (SHARE) {
@@ -985,14 +1181,13 @@ class MainActivity : ComponentActivity() {
             pageReady = false
         }
 
-        // Первый кадр сайта нарисован. Firu уйдёт, когда скрипты сайта выполнятся (checkReady), — до этого не нажимается
+        // Первый кадр сайта нарисован. Заставка уйдёт по ready() сайта или, у старого сайта, когда выполнятся скрипты
         override fun onPageCommitVisible(view: WebView, url: String?) {
             main.removeCallbacks(firstFrameTimeout)
-            if (loading.visibility == View.VISIBLE) {
+            if (loading.visibility == View.VISIBLE && !splashLeaving) {
                 main.removeCallbacks(readyCheck)
-                main.removeCallbacks(splashTimeout)
                 main.post(readyCheck)
-                main.postDelayed(splashTimeout, SPLASH_MAX_MS)
+                armSplashTimeout()
             }
             if (!frozen) pull.isRefreshing = false
         }
@@ -1011,7 +1206,11 @@ class MainActivity : ComponentActivity() {
             }
             if (ok) {
                 hideError()
-                hideSplash()
+                if (loading.visibility == View.VISIBLE && !splashLeaving) {
+                    main.removeCallbacks(readyCheck)
+                    main.post(readyCheck)
+                    armSplashTimeout()
+                }
             }
             // Страница могла прийти из кэша сайта (service worker) — сверим версию с сервером, но не чаще раза в минуту
             pageReady = ok
@@ -1171,8 +1370,26 @@ class MainActivity : ComponentActivity() {
         /** На экране сайт перезагружаем по версии только после стольких мс без касаний (тестер 24.11). */
         const val IDLE_MS = 30_000L
 
-        /** Firu при запуске — не дольше стольких мс после первого кадра сайта. */
+        /** Заставка ждёт ready() сайта не дольше стольких мс после его первого кадра (T11), дальше — затухание. */
         const val SPLASH_MAX_MS = 8_000L
+
+        /** Выход заставки — не раньше стольких мс от её показа: прыжок Firu не обрываем (ARRANQUE §2). */
+        const val SPLASH_MIN_MS = 900L
+
+        /** Выход «солнце → логотип» длится ~620 мс; затухание без логотипа — 200 мс. Потом WebView заставки — destroy(). */
+        const val SPLASH_EXIT_MS = 650L
+        const val SPLASH_FADE_MS = 250L
+
+        /** Системную заставку дольше не держим, даже если splash.html не нарисовалась (тогда под ней — синий фон). */
+        const val SYSTEM_SPLASH_MAX_MS = 1_500L
+
+        /** Анимация дизайнера (design/specs/arranque/splash.html) — копия в assets/splash/. */
+        const val SPLASH_URL = "file:///android_asset/splash/splash.html"
+
+        /** loading — скрипты сайта ещё грузятся; waits — сайт с каркасом (W398) сам скажет ready(); ready — старый сайт. */
+        const val READY_STATE =
+            "(function(){if(document.readyState==='loading')return 'loading';" +
+                "return (typeof skel==='function'&&window.CanastaApp&&typeof CanastaApp.ready==='function')?'waits':'ready';})()"
 
         /** Сайт не отвечает ещё столько после первого сигнала (~5 с) — завершаем его процесс. */
         const val HANG_KILL_MS = 10_000L

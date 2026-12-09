@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -322,6 +323,39 @@ class ShellTest {
         instr.runOnMainSync { url = a.findViewById<WebView>(R.id.web).url }
         assertTrue("под экраном обновления грузился сайт: $url", url.isNullOrEmpty() || url == "about:blank")
         shot("09-old-webview-$major")
+    }
+
+    /**
+     * 10. Заставка с Firu (T13, design/specs/ARRANQUE.md): холодный запуск — поверх сайта прозрачный WebView со
+     * splash.html; сайт с каркасом (W398) говорит CanastaApp.ready() — заставка уходит, но не раньше 0,9 с от запуска.
+     */
+    @Test
+    fun t10_splash() {
+        assumeSite()
+        assumeTrue("WebView без моста: ${WebViewCompat.getCurrentWebViewPackage(ctx)?.versionName}", bridgeSupported())
+        val old = activity()
+        val t0 = SystemClock.elapsedRealtime()
+        ctx.startActivity(
+            ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        val a = waitActivity { it !== old }
+        var splash: String? = null
+        instr.runOnMainSync {
+            val box = a.findViewById<ViewGroup>(R.id.loading)
+            val w = (0 until box.childCount).map { box.getChildAt(it) }.firstOrNull { it is WebView } as WebView?
+            splash = if (box.visibility == View.VISIBLE) (w?.url ?: "без WebView") else null
+        }
+        assertNotNull("при холодном запуске нет заставки (${appState()})", splash)
+        assertTrue("в заставке не splash.html: $splash", splash!!.contains("splash/splash.html"))
+        SystemClock.sleep(700L)
+        shot("10-splash")
+        waitJs(SITE_READY, "сайт под заставкой не открылся")
+        waitNoOverlay()
+        val ms = SystemClock.elapsedRealtime() - t0
+        assertTrue("заставка ушла раньше 0,9 с: $ms мс", ms >= 900L)
+        assertEquals("true", js("typeof CanastaApp.ready==='function'"))
+        shot("10-after-splash")
     }
 
     /** Приёмка T7: с аргументом ccBreak=1 эта проверка падает, и прогон должен стать красным. */

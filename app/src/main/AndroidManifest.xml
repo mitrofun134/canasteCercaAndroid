@@ -39,6 +39,7 @@
             android:exported="true"
             android:label="@string/launcher_name"
             android:launchMode="singleTask"
+            android:theme="@style/Theme.CanastaCerca.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
