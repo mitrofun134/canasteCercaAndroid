@@ -684,10 +684,18 @@ class MainActivity : ComponentActivity() {
             if (splashWeb !== v) return@postDelayed
             // Синий под заставкой — прочь: на выходе синий splash.html сворачивается в шапку, под ним — сайт
             loading.setBackgroundColor(Color.TRANSPARENT)
-            val target = info?.let { splashTarget(it, v) }
-            v.evaluateJavascript("window.splashExit && window.splashExit(${target ?: "null"})", null)
             splashBars(false)
-            main.postDelayed(removeSplashLater, if (target != null) SPLASH_EXIT_MS else SPLASH_FADE_MS)
+            val target = info?.let { splashTarget(it, v) }
+            if (target != null) {
+                // Солнце → логотип — анимация страницы заставки; конец (последние 150 мс) доводим сами
+                v.evaluateJavascript("window.splashExit && window.splashExit($target)", null)
+                fadeSplash(v, SPLASH_EXIT_MS - SPLASH_TAIL_MS, SPLASH_TAIL_MS)
+            } else {
+                // Затухание — сами, не страницей: в момент ready() главный поток WebView занят сайтом (он только что
+                // нарисовал каркас и грузит данные), и анимация страницы начиналась с задержкой и рывками (ГД 10.12).
+                // Альфа View анимируется в RenderThread приложения — от WebView не зависит
+                fadeSplash(v, 0L, SPLASH_FADE_MS)
+            }
         }, wait)
     }
 
@@ -701,14 +709,28 @@ class MainActivity : ComponentActivity() {
         removeSplash()
     }
 
+    /** Затухание заставки (alpha WebView в RenderThread), потом — убрать. */
+    private fun fadeSplash(v: WebView, delay: Long, duration: Long) {
+        v.animate().alpha(0f).setStartDelay(delay).setDuration(duration).withEndAction {
+            if (splashWeb === v) removeSplash()
+        }.start()
+    }
+
+    /**
+     * Заставку — с экрана сразу; сам WebView освобождаем через SPLASH_DESTROY_MS: removeView и destroy() — заметная
+     * работа в главном потоке, а сразу после заставки сайт ещё дорисовывает главную (ГД 10.12: «под конец просаживается»).
+     */
     private fun removeSplash() {
         val v = splashWeb
         splashWeb = null
         loading.visibility = View.GONE
         if (v != null) {
-            loading.removeView(v)
-            v.destroy()
             splashBars(false)
+            main.postDelayed({
+                v.animate().cancel()
+                loading.removeView(v)
+                v.destroy()
+            }, SPLASH_DESTROY_MS)
         }
     }
 
@@ -1387,7 +1409,13 @@ class MainActivity : ComponentActivity() {
 
         /** Выход «солнце → логотип» длится ~620 мс; затухание без логотипа — 200 мс. Потом WebView заставки — destroy(). */
         const val SPLASH_EXIT_MS = 650L
-        const val SPLASH_FADE_MS = 250L
+        const val SPLASH_FADE_MS = 220L
+
+        /** Конец выхода «солнце → логотип» (страница сама гасит заставку за 140 мс) — затуханием View, на всякий случай. */
+        const val SPLASH_TAIL_MS = 150L
+
+        /** WebView заставки освобождаем через столько после того, как она ушла с экрана. */
+        const val SPLASH_DESTROY_MS = 2_500L
 
         /** Системную заставку дольше не держим, даже если splash.html не нарисовалась (тогда под ней — синий фон). */
         const val SYSTEM_SPLASH_MAX_MS = 1_500L
