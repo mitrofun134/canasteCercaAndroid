@@ -601,12 +601,21 @@ class MainActivity : ComponentActivity() {
         v.settings.javaScriptEnabled = true
         v.settings.textZoom = 100
         v.webViewClient = object : WebViewClient() {
-            // Первый кадр splash.html готов: системную заставку можно убирать (под ней тот же кадр)
+            // Первый кадр splash.html готов: системную заставку можно убирать (под ней тот же кадр). Анимация стоит на
+            // кадре 0 (?hold=1), пока заставка не окажется на экране: два кадра спустя — splashGo(). Иначе начало прыжка
+            // проигрывалось бы под системной заставкой, а на экране анимация начиналась бы рывком с середины
             override fun onPageCommitVisible(view: WebView, url: String?) {
                 if (view !== splashWeb) return
                 splashShownAt = SystemClock.elapsedRealtime()
                 main.removeCallbacks(releaseSystemSplash)
                 keepSystemSplash = false
+                view.postOnAnimation {
+                    view.postOnAnimation {
+                        if (view !== splashWeb) return@postOnAnimation
+                        splashShownAt = SystemClock.elapsedRealtime()
+                        view.evaluateJavascript("window.splashGo && window.splashGo()", null)
+                    }
+                }
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
@@ -623,7 +632,7 @@ class MainActivity : ComponentActivity() {
         splashBars(true)
         val lang = Locale.getDefault().language.take(2).ifEmpty { "es" }
         val still = if (ValueAnimator.areAnimatorsEnabled()) "" else "&still=1"
-        v.loadUrl("$SPLASH_URL?lang=$lang$still")
+        v.loadUrl("$SPLASH_URL?lang=$lang$still&hold=1")
     }
 
     /** Панель навигации на время заставки — синяя со светлыми значками, потом — белая, как нижнее меню сайта. */
