@@ -1012,6 +1012,12 @@ class MainActivity : ComponentActivity() {
         if (call == "readPrice") {
             val arg = msg.optJSONObject("arg") ?: JSONObject()
             main.post {
+                // Выключатель (T17): readPrice: false в /api/config — сразу «нет», не дожидаясь новой страницы без функции
+                if (!flagOn("readPrice")) {
+                    reply.postMessage(JSONObject().put("call", "readPrice").put("ok", false)
+                        .put("data", JSONObject().put("error", "unavailable")).toString())
+                    return@post
+                }
                 priceReply?.postMessage(JSONObject().put("call", "readPrice").put("ok", false).put("data", JSONObject()).toString())
                 priceReply = reply
                 readPrice.launch(PriceReaderActivity.Request(arg.optString("lang"), arg.optBoolean("gondola")))
@@ -1379,7 +1385,10 @@ class MainActivity : ComponentActivity() {
         web.onResume()
         lastTouch = SystemClock.elapsedRealtime()
         if (reloadPending) reloadWhenSafe()
-        else if (SystemClock.elapsedRealtime() - lastCheck > RESUME_CHECK_MS) checkSiteVersion()
+        else if (SystemClock.elapsedRealtime() - lastCheck > RESUME_CHECK_MS) {
+            checkSiteVersion()
+            fetchAppConfig() // выключатели (§3.6, T17) — и после возврата в приложение, не только при запуске
+        }
         main.removeCallbacks(periodicCheck)
         main.postDelayed(periodicCheck, CHECK_EVERY_MS)
     }
