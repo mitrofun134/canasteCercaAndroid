@@ -38,7 +38,7 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 10
-        versionName = "0.3.7"
+        versionName = "0.3.6"
 
         // Тест оболочки на эмуляторе (T7): app/src/androidTest, запуск — tools/ci/emulator-run.sh
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
