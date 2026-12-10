@@ -37,8 +37,8 @@ android {
         applicationId = "ar.canastacerca"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 9
-        versionName = "0.3.6"
+        versionCode = 10
+        versionName = "0.3.7"
 
         // Тест оболочки на эмуляторе (T7): app/src/androidTest, запуск — tools/ci/emulator-run.sh
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -106,6 +106,17 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.core.splashscreen)
+    // Цена с ценника (T15): CameraX и ML Kit Text Recognition из Google Play services
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.mlkit.text.recognition)
+    // Google Play services (ML Kit, Firebase) тянут androidx.fragment 1.0 — lint запрещает его рядом с registerForActivityResult
+    // (InvalidFragmentVersionForActivityResult): новая версия нужна теперь всегда, не только с Firebase
+    implementation(libs.androidx.fragment)
+
+    // Правила чтения цены (PriceParserTest) — на JVM, без эмулятора
+    testImplementation(libs.junit)
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.uiautomator)
@@ -115,8 +126,5 @@ dependencies {
     if (firebaseConfig != null) {
         implementation(platform(libs.firebase.bom))
         implementation(libs.firebase.crashlytics)
-        // Google Play services внутри Firebase тянут androidx.fragment 1.0: без новой версии lint останавливает release
-        // (InvalidFragmentVersionForActivityResult — запросы камеры и местоположения через registerForActivityResult)
-        implementation(libs.androidx.fragment)
     }
 }

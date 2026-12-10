@@ -13,6 +13,10 @@ webkit = "1.15.0"
 swiperefreshlayout = "1.1.0"
 # Системная заставка Android 12+ и её копия на Android 8–11 (T13): кадр 0 заставки с Firu
 coreSplashscreen = "1.0.1"
+# «Leer el precio de la góndola» (T15): камера и распознавание текста на телефоне. ML Kit — из Google Play services
+# (unbundled, +260 КБ к приложению; встроенная модель — +4 МБ), модель Play ставит вместе с приложением (манифест)
+camerax = "1.4.2"
+mlkitTextRecognition = "19.0.1"
 # Crashlytics — только когда есть app/google-services.json (app/build.gradle.kts); BoM 35.1.0 — 21.10.2026
 firebaseBom = "35.1.0"
 # Firebase (через Google Play services) тянет androidx.fragment 1.0 — lint запрещает его рядом с registerForActivityResult
@@ -28,6 +32,10 @@ androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx"
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
 androidx-swiperefreshlayout = { module = "androidx.swiperefreshlayout:swiperefreshlayout", version.ref = "swiperefreshlayout" }
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "coreSplashscreen" }
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
+mlkit-text-recognition = { module = "com.google.android.gms:play-services-mlkit-text-recognition", version.ref = "mlkitTextRecognition" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
 androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "fragment" }

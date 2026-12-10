@@ -189,6 +189,21 @@ class MainActivity : ComponentActivity() {
         pendingGeo = null
     }
 
+    /**
+     * «Leer el precio de la góndola» (T15): CanastaApp.readPrice({lang, gondola}) → экран камеры → ответ сайту событием
+     * canastaapp {call: 'readPrice', ok, data: {price, edited, sure} | {error}}. Ждёт ответа один вызов; новый — отменяет
+     * прежний (ok: false).
+     */
+    private var priceReply: JavaScriptReplyProxy? = null
+    private val readPrice = registerForActivityResult(PriceReaderActivity.Read()) { r ->
+        val reply = priceReply ?: return@registerForActivityResult
+        priceReply = null
+        val data = JSONObject()
+        if (r.price != null) data.put("price", r.price).put("edited", r.edited).put("sure", r.sure)
+        r.error?.let { data.put("error", it) }
+        reply.postMessage(JSONObject().put("call", "readPrice").put("ok", r.price != null).put("data", data).toString())
+    }
+
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         pendingCamera?.let { request ->
             if (granted) request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else request.deny()
@@ -993,6 +1008,16 @@ class MainActivity : ComponentActivity() {
             web.post { haptic() }
             return
         }
+        // Цена с ценника (T15): камера и распознавание на телефоне; ответ — когда экран камеры закроется
+        if (call == "readPrice") {
+            val arg = msg.optJSONObject("arg") ?: JSONObject()
+            main.post {
+                priceReply?.postMessage(JSONObject().put("call", "readPrice").put("ok", false).put("data", JSONObject()).toString())
+                priceReply = reply
+                readPrice.launch(PriceReaderActivity.Request(arg.optString("lang"), arg.optBoolean("gondola")))
+            }
+            return
+        }
         // Сайт нарисовал каркас (W398) — заставка уходит; в arg — где логотип шапки (W419), без него — затухание
         if (call == "ready") {
             val info = splashRect(msg.optJSONObject("arg"))
@@ -1122,11 +1147,13 @@ class MainActivity : ComponentActivity() {
             .put("fontScale", fontScale())
             .toString()
         val shareOn = flagOn("share")
+        val priceOn = flagOn("readPrice")
         return """
             (function () {
               if (window.CanastaApp) return;
               var INFO = ${JSONObject.quote(info)};
               var SHARE = $shareOn;
+              var PRICE = $priceOn;
               var hooked = false;
               function nativeBridge() {
                 var n = window.$NATIVE;
@@ -1157,6 +1184,14 @@ class MainActivity : ComponentActivity() {
                   var n = nativeBridge();
                   if (!n) throw new Error('CanastaApp');
                   n.postMessage(JSON.stringify({ call: 'share', arg: data || {} }));
+                };
+              }
+              if (PRICE) {
+                // T15: {lang: 'es' | 'ru' | 'en', gondola: true — после сканера}; ответ — событие canastaapp
+                app.readPrice = function (opts) {
+                  var n = nativeBridge();
+                  if (!n) throw new Error('CanastaApp');
+                  n.postMessage(JSON.stringify({ call: 'readPrice', arg: opts || {} }));
                 };
               }
               window.CanastaApp = app;
