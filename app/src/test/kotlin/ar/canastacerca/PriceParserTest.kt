@@ -6,8 +6,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Правила чтения цены с ценника (T15). Те же правила — в iOS (`PriceParser.swift`): тестов там нет, правила меняем в обоих
- * местах и здесь. Второе число в паре — высота строки в кадре.
+ * Правила чтения цены с ценника (T15). Те же правила — в iOS (`PriceParser.swift`), те же случаи — в его тесте
+ * (`tools/price-parser-test/main.swift`, CI «iOS — сборка»): правила и случаи меняем в обоих местах. Второе число в паре —
+ * высота строки в кадре.
  */
 class PriceParserTest {
 
