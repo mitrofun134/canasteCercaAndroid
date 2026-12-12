@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.util.Log
 import android.view.HapticFeedbackConstants
@@ -202,6 +203,20 @@ class MainActivity : ComponentActivity() {
         if (r.price != null) data.put("price", r.price).put("edited", r.edited).put("sure", r.sure)
         r.error?.let { data.put("error", it) }
         reply.postMessage(JSONObject().put("call", "readPrice").put("ok", r.price != null).put("data", data).toString())
+    }
+
+    /**
+     * Голос для ассистента (T19): CanastaApp.listen({lang}) → панель «Te escucho…» (ListenActivity) → ответ сайту событием
+     * canastaapp {call: 'listen', ok, data: {text} | {error}}. Ждёт ответа один вызов; новый — отменяет прежний (ok: false).
+     */
+    private var listenReply: JavaScriptReplyProxy? = null
+    private val listen = registerForActivityResult(ListenActivity.Listen()) { r ->
+        val reply = listenReply ?: return@registerForActivityResult
+        listenReply = null
+        val data = JSONObject()
+        r.text?.let { data.put("text", it) }
+        r.error?.let { data.put("error", it) }
+        reply.postMessage(JSONObject().put("call", "listen").put("ok", r.text != null).put("data", data).toString())
     }
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -934,6 +949,10 @@ class MainActivity : ComponentActivity() {
         return 0
     }
 
+    /** Голос (T19): флаг listen не выключен и на телефоне есть сервис распознавания речи. */
+    private fun listenAvailable(): Boolean =
+        flagOn("listen") && runCatching { SpeechRecognizer.isRecognitionAvailable(this) }.getOrDefault(false)
+
     /** Флаг из app.flags: выключен только явным false (нет раздела или флага — включено). */
     private fun flagOn(name: String): Boolean = appConfig.optJSONObject("flags")?.opt(name) != false
 
@@ -1021,6 +1040,21 @@ class MainActivity : ComponentActivity() {
                 priceReply?.postMessage(JSONObject().put("call", "readPrice").put("ok", false).put("data", JSONObject()).toString())
                 priceReply = reply
                 readPrice.launch(PriceReaderActivity.Request(arg.optString("lang"), arg.optBoolean("gondola")))
+            }
+            return
+        }
+        // Голос (T19): распознавание телефона; ответ — когда панель закроется. Выключатель — флаг listen (§3.6)
+        if (call == "listen") {
+            val arg = msg.optJSONObject("arg") ?: JSONObject()
+            main.post {
+                if (!listenAvailable()) {
+                    reply.postMessage(JSONObject().put("call", "listen").put("ok", false)
+                        .put("data", JSONObject().put("error", "unavailable")).toString())
+                    return@post
+                }
+                listenReply?.postMessage(JSONObject().put("call", "listen").put("ok", false).put("data", JSONObject()).toString())
+                listenReply = reply
+                listen.launch(ListenActivity.Request(arg.optString("lang").ifBlank { ListenActivity.DEFAULT_LANG }))
             }
             return
         }
@@ -1154,12 +1188,14 @@ class MainActivity : ComponentActivity() {
             .toString()
         val shareOn = flagOn("share")
         val priceOn = flagOn("readPrice")
+        val listenOn = listenAvailable()
         return """
             (function () {
               if (window.CanastaApp) return;
               var INFO = ${JSONObject.quote(info)};
               var SHARE = $shareOn;
               var PRICE = $priceOn;
+              var LISTEN = $listenOn;
               var hooked = false;
               function nativeBridge() {
                 var n = window.$NATIVE;
@@ -1198,6 +1234,14 @@ class MainActivity : ComponentActivity() {
                   var n = nativeBridge();
                   if (!n) throw new Error('CanastaApp');
                   n.postMessage(JSON.stringify({ call: 'readPrice', arg: opts || {} }));
+                };
+              }
+              if (LISTEN) {
+                // T19: {lang: 'es-AR' | 'ru-RU' | 'en-US'}; ответ — событие canastaapp {text} | {error}
+                app.listen = function (opts) {
+                  var n = nativeBridge();
+                  if (!n) throw new Error('CanastaApp');
+                  n.postMessage(JSON.stringify({ call: 'listen', arg: opts || {} }));
                 };
               }
               window.CanastaApp = app;

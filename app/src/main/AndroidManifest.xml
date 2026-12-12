@@ -13,11 +13,22 @@
          (CanastaApp.haptic) идёт через performHapticFeedback и этого разрешения не требует -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Голос для ассистента (T19, CanastaApp.listen): спрашиваем только по нажатию 🎤 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- Рекламы у нас нет (анкета «Безопасность данных»): рекламный идентификатор убираем, даже если его подтянет
          библиотека Google (пункт CEO 21.11, (9)) -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Android 11+: без этого SpeechRecognizer не видит сервис распознавания речи на телефоне (T19) -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -59,6 +70,12 @@
         </activity>
 
         <!-- «Leer el precio de la góndola» (T15): камера с рамкой и распознавание цены на телефоне, без нашей сети -->
+        <!-- Голос (T19): панель «Te escucho…» поверх сайта — окно прозрачное, сайт под затемнением -->
+        <activity
+            android:name=".ListenActivity"
+            android:exported="false"
+            android:theme="@style/Theme.CanastaCerca.Sheet" />
+
         <activity
             android:name=".PriceReaderActivity"
             android:exported="false"

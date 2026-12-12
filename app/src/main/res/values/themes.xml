@@ -5,6 +5,13 @@
         <item name="android:windowBackground">@color/canasta_background</item>
     </style>
 
+    <!-- Панель поверх сайта (T19, ListenActivity): окно прозрачное, затемнение и карточку рисует сама панель -->
+    <style name="Theme.CanastaCerca.Sheet" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Translucent</item>
+    </style>
+
     <!-- Системная заставка (T13, design/specs/ARRANQUE.md §4 п. 1): кадр 0 анимации splash.html пиксель в пиксель —
          синий фон, жёлтый круг 160 dp (из windowSplashScreenIconBackgroundColor) и голова Firu. На Android 8–11 то же
          рисует core-splashscreen. Дальше — Theme.CanastaCerca (postSplashScreenTheme), фон окна — #F4F7FB (T11) -->

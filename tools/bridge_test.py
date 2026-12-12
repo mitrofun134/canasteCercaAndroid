@@ -36,6 +36,7 @@ def bridge(share=True):
     js = raw.replace('${JSONObject.quote(info)}', json.dumps(info)).replace('$NATIVE', native)
     js = js.replace('$shareOn', 'true' if share else 'false')
     js = js.replace('$priceOn', 'true')  # T15: CanastaApp.readPrice
+    js = js.replace('$listenOn', 'true')  # T19: CanastaApp.listen
     assert '$' not in js, js
     return js
 
