@@ -10,6 +10,7 @@
 import json
 import os
 import sys
+import time
 
 from playwright.sync_api import sync_playwright
 
@@ -60,7 +61,9 @@ with sync_playwright() as p:
         for x in items[:3]:
             basket.append({'id': x.get('id'), 'name': x.get('name'), 'brand': x.get('brand'), 'presentation': x.get('presentation'),
                            'qty': 1, 'scope': 'super', 'prices': None, 'offers': {}, 'pays': {}})
-    state = {'loc': LOC, 'lang': 'es', 'radiusKm': 2, 'onboardPay': 'done', 'basket': basket}
+    # Приветствие первого запуска (W428) человек уже закрыл — «Ahora no» (onbSkipAt), как в DesignTest.kt
+    now = int(time.time() * 1000)
+    state = {'loc': LOC, 'lang': 'es', 'radiusKm': 2, 'onboardPay': 'done', 'onbSkipAt': now, 'onbLocSkipAt': now, 'basket': basket}
     pg.evaluate("s => localStorage.setItem('canasta-cerca-v1', s)", json.dumps(state))
     for sid, path, what in SCREENS:
         out = {'id': sid, 'path': path, 'what': what, 'dp': str(WIDTH)}

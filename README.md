@@ -150,7 +150,7 @@ build id Crashlytics). Отчёты шлёт только release; debug — н�
 - **Эмулятор в GitHub Actions** (T7, `.github/workflows/android-emulator.yml`) — на каждый пуш и в каждом PR, без Mac:
   debug-сборка на Android 14 (412 dp; WebView 113) и Android 10 (WebView образа 74 — ниже минимума 105: там проверяется
   экран «Actualizá Android System WebView», проверки сайта пропускаются), сайт — демо-сервер из `canasteCercaWeb`
-  (секрет `WEB_REPO_TOKEN`, только чтение). Тест оболочки `app/src/androidTest` (UiAutomator): запуск и «Saltar», «назад»
+  (секрет `WEB_REPO_TOKEN`, только чтение). Тест оболочки `app/src/androidTest` (UiAutomator): запуск и приветствие на весь экран («Ahora no» дважды), «назад»
   закрывает окно сайта, ссылки `canastacerca.com` с нуля и в открытом приложении, без сети — «Reintentar», сервер
   принял соединение и молчит — через 30 с «Reintentar», «потянуть — обновить», `CanastaApp.info()` (с `fontScale`),
   шрифт системы 1,3 и главная без прокрутки вбок на 412 и 360 dp, старый WebView — экран обновления. Потом — смоук QA из `qa/android/`

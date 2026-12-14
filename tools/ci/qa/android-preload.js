@@ -64,7 +64,9 @@ if (WEB && process.env.QA_ANDROID === '1') {
   browser.openPage = async (b, base, { device = browser.DESKTOP, state = null, onboard = false } = {}) => {
     const d = b && b.qaAndroid;
     if (!d) return original(b, base, { device, state, onboard });
-    if (!onboard) state = { onboardPay: 'done', ...(state || {}) };
+    // W428: приветствие первого запуска в приложении — на весь экран (#onb-app) и закрывает собой всё; по умолчанию
+    // человек его уже закрыл («Ahora no», onbSkipAt), как в qa/e2e сайта. onboard: true — как в первый раз
+    if (!onboard) state = { onboardPay: 'done', onbSkipAt: Date.now(), onbLocSkipAt: Date.now(), ...(state || {}) };
     // adb изредка отвечает FAIL сразу после pm clear — повторяем
     const sh = async (cmd) => {
       for (let i = 0; ; i++) {
