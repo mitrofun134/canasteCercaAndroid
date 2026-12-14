@@ -72,6 +72,12 @@ window.%s = {
 };
 """ % native
 
+# W428: приветствие первого запуска в приложении — на весь экран (#onb-app) и запирает прокрутку (html.onb-lock): «потянуть»
+# там нельзя, обычной точки на странице нет. Проверки моста — про человека, который его уже закрыл («Ahora no», onbSkipAt),
+# как в qa/e2e сайта; само приветствие — в ShellTest.t01 на эмуляторе
+SKIP_ONB = ("try{if(!localStorage.getItem('canasta-cerca-v1'))localStorage.setItem('canasta-cerca-v1',"
+            "JSON.stringify({onbSkipAt:Date.now(),onbLocSkipAt:Date.now()}))}catch(e){}")
+
 UA = ('Mozilla/5.0 (Linux; Android 14; Pixel 7; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 '
       f'Chrome/153.0.0.0 Mobile Safari/537.36 CanastaCercaAndroid/{version_name}')
 
@@ -88,6 +94,7 @@ with sync_playwright() as p:
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
                         user_agent=UA, locale='es-AR')
     ctx.add_init_script(FAKE_NATIVE)
+    ctx.add_init_script(SKIP_ONB)
     ctx.add_init_script(bridge_js)
     page = ctx.new_page()
     errors, api_tags, events, outside = [], [], [], []
@@ -267,13 +274,19 @@ with sync_playwright() as p:
     # Перезагрузка под снимком (freshReload): SETTLED — «сайт дорисовался». Во время заглушек — нет, потом — да
     settled = {}
     # /recetas нет: в демо цены блюд не считаются (server.js: «no están en modo demo») и заглушки цены остаются навсегда —
-    # снимок тогда уходит по таймауту 3 с; на проде цены приходят
-    for path in ['/', '/catalogo', '/descuentos', '/canasta', '/ahorro']:
+    # снимок тогда уходит по таймауту 3 с; на проде цены приходят. По той же причине (в демо нет данных) нет и:
+    # - главной: «Hallazgos del día» в демо пустые, и без адреса серая карточка (.hz-skel) стоит всё время (home.js →
+    #   hzPending: tries < HZ_RETRY.length, а повтор без адреса не идёт), с адресом — до последнего повтора, ~20 с;
+    # - /catalogo: /api/catalog/sections в демо пустой (groups: []), отделов нет, а серая завеса (#cat-curtain) ждёт, пока
+    #   в #catalog-view не останется серых, и считает и спрятанные в #cat-home (catalog.js → catHoldReady) — уходит сама
+    #   через 60 с
+    for path in ['/descuentos', '/canasta', '/ahorro']:
         page.goto(BASE + path, wait_until='networkidle')
         page.wait_for_timeout(1500)
         settled[path] = page.evaluate(SETTLED)
-    check('SETTLED: после загрузки на 5 страницах — да (снимок не висит до таймаута)', all(v is True for v in settled.values()), json.dumps(settled))
-    page.goto(BASE + '/', wait_until='networkidle')
+    check('SETTLED: после загрузки на 3 страницах — да (снимок не висит до таймаута)', all(v is True for v in settled.values()), json.dumps(settled))
+    # Перезагрузка — на /descuentos: её серые (sk-desc) уходят быстро и в демо
+    page.goto(BASE + '/descuentos', wait_until='networkidle')
     page.wait_for_timeout(1000)
     page.evaluate(FRESH_RELOAD)
     seen = []
@@ -292,6 +305,7 @@ with sync_playwright() as p:
     ctx2 = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
                          user_agent=UA, locale='es-AR')
     ctx2.add_init_script(FAKE_NATIVE)
+    ctx2.add_init_script(SKIP_ONB)
     ctx2.add_init_script(bridge(share=False))
     ctx2.route(re.compile(r'^https?://(?!localhost)'), lambda route: route.abort())
     p2 = ctx2.new_page()

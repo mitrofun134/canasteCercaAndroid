@@ -64,7 +64,10 @@ class DesignTest {
                 )
             }
         }
-        val state = JSONObject().put("loc", LOC).put("lang", "es").put("radiusKm", 2).put("onboardPay", "done").put("basket", basket)
+        // Приветствие первого запуска (W428: на весь экран в приложении) человек уже закрыл — «Ahora no» (onbSkipAt)
+        val now = System.currentTimeMillis()
+        val state = JSONObject().put("loc", LOC).put("lang", "es").put("radiusKm", 2).put("onboardPay", "done")
+            .put("onbSkipAt", now).put("onbLocSkipAt", now).put("basket", basket)
         js("localStorage.setItem('canasta-cerca-v1',${JSONObject.quote(state.toString())});true")
 
         for (s in SCREENS) {

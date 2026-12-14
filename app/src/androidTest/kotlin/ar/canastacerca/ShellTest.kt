@@ -43,7 +43,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Тест оболочки на эмуляторе (T7): запуск и «Saltar», «назад» и окна сайта, наши ссылки canastacerca.com, экран
+ * Тест оболочки на эмуляторе (T7): запуск и приветствие («Ahora no»), «назад» и окна сайта, наши ссылки canastacerca.com, экран
  * «нет сети» и «Reintentar», сервер, который не отвечает (30 с — экран ошибки), «потянуть — обновить», мост
  * CanastaApp.info() (с fontScale), крупный шрифт системы, ширина главной на 412 и 360 dp. На WebView ниже
  * BuildConfig.MIN_WEBVIEW (образ Android 10 — 74) сайта в приложении нет: проверяется экран «Actualizá … WebView» (t09),
@@ -121,26 +121,39 @@ class ShellTest {
         shot("00-online")
     }
 
-    /** 1. Запуск — сайт. Первый раз «Ofertas» из меню — лист «¿Con qué pagás?», «Saltar» его закрывает. */
+    /**
+     * 1. Первый запуск — приветствие сайта на весь экран (#onb-app, W428/W450: на Android своей нижней панели нет, меню —
+     * сайта, его прячет приветствие). «1 de 2» — адрес, «Ahora no» → «2 de 2» — способы оплаты, «Ahora no» — приветствие
+     * закрыто на 7 дней (state.onbSkipAt), страница больше не заперта (onb-lock). Раньше тут был лист «¿Con qué pagás?» с «Saltar».
+     */
     @Test
     fun t01_launchAndSkip() {
         assumeSite()
         launch(fresh = true)
         shot("01-start")
-        js("navigate('/recetas');setTimeout(function(){navigate('/')},400);true")
-        waitJs(
-            "!!document.querySelector('#dlg-pay-onb[open]')&&!!document.querySelector('#pay-onb-skip')&&" +
-                "document.querySelector('#pay-onb-skip').getBoundingClientRect().height>0",
-            "нет листа «¿Con qué pagás?» с кнопкой «Saltar» (${siteState()})",
-        )
-        SystemClock.sleep(600L) // лист выезжает
-        shot("01-pay-sheet")
-        assertEquals("на кнопке не «Saltar»", "\"Saltar\"", js("document.querySelector('#pay-onb-skip').textContent.trim()"))
+        waitJs(onbLater(1), "нет приветствия «1 de 2» на весь экран с «Ahora no» (${siteState()})")
+        SystemClock.sleep(400L)
+        shot("01-onb-1")
+        assertEquals("на кнопке не «Ahora no»", "\"Ahora no\"", js("document.querySelector('$ONB_LATER').textContent.trim()"))
         dismissSystemDialogs()
-        tapSite("#pay-onb-skip")
-        waitJs("!document.querySelector('dialog[open]')", "«Saltar» не закрыл лист")
+        tapSite(ONB_LATER)
+        waitJs(onbLater(2), "«Ahora no» в «1 de 2» не открыл «2 de 2» — способы оплаты (${siteState()})")
+        SystemClock.sleep(400L)
+        shot("01-onb-2")
+        dismissSystemDialogs()
+        tapSite(ONB_LATER)
+        waitJs(
+            "!document.getElementById('onb-app')&&!document.documentElement.classList.contains('onb-lock')",
+            "«Ahora no» в «2 de 2» не закрыл приветствие (${siteState()})",
+        )
+        assertEquals("приветствие не отложено (onbSkipAt)", "true", js("Number(state.onbSkipAt)>0"))
         shot("01-after-skip")
     }
+
+    /** Кнопка «Ahora no» шага n приветствия видна на экране (шаг 2 рисует кнопки, когда загрузились способы оплаты). */
+    private fun onbLater(step: Int): String =
+        "(function(){var b=document.querySelector('#onb-app .onb-s$step [data-onb=later]');if(!b)return false;" +
+            "var r=b.getBoundingClientRect();return r.height>0&&r.bottom<=innerHeight+1&&r.top>=0})()"
 
     /** 2. «Назад» закрывает открытое окно сайта (<dialog>), а приложение остаётся на экране. */
     @Test
@@ -395,7 +408,8 @@ class ShellTest {
     /** Для сообщения об ошибке: какой WebView и дошли ли скрипты сайта до конца. */
     private fun siteState(): String =
         "WebView ${WebViewCompat.getCurrentWebViewPackage(ctx)?.versionName}, " +
-            "navigate: ${js("typeof navigate")}, payOnboardMaybe: ${js("typeof payOnboardMaybe")}, " +
+            "navigate: ${js("typeof navigate")}, onbStart: ${js("typeof onbStart")}, " +
+            "приветствие: ${js("(function(){var e=document.querySelector('#onb-app .onb');return e?e.className:''})()")}, " +
             "адрес: ${js("location.pathname")}, окно: ${js("(document.querySelector('dialog[open]')||{}).id||''")}"
 
     private fun siteHost(): String = Uri.parse(BuildConfig.CANASTA_BASE_URL).encodedAuthority.orEmpty()
@@ -545,6 +559,7 @@ class ShellTest {
         const val WAIT = 30_000L
         const val SHOTS = "/sdcard/Download/cc-ci"
         const val SITE_READY = "document.readyState==='complete'&&!!document.querySelector('.appbar')"
+        const val ONB_LATER = "#onb-app [data-onb=later]"
         const val NO_SIDE_SCROLL =
             "document.documentElement.scrollWidth<=innerWidth+1&&(!document.body||document.body.scrollWidth<=innerWidth+1)"
     }
