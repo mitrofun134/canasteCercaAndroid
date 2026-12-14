@@ -199,12 +199,18 @@ jobs:
           path: ci-out
           retention-days: 14
 
+  # 229 кейсов P0/P1 в 32 файлах в одном эмуляторе за 16 минут не успевали (14.12: оборван, итог 0/0/0) — четыре части
+  # параллельно, у каждой свой эмулятор (CC_SHARD, tools/ci/qa/in-app.sh)
   qa-app:
-    name: QA P0/P1 в приложении — Android 14, 412 dp
+    name: QA P0/P1 в приложении — Android 14, 412 dp, часть ${{ matrix.shard }}/4
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 25
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
@@ -235,7 +241,8 @@ jobs:
       - name: Эмулятор и кейсы QA UI/e2e внутри приложения
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          CC_NAME: QA в приложении, Android 14
+          CC_NAME: QA в приложении, Android 14, часть ${{ matrix.shard }}/4
+          CC_SHARD: ${{ matrix.shard }}/4
           CC_OUT: ${{ github.workspace }}/ci-out
           CC_APK_DIR: ${{ github.workspace }}/apk
           CC_WEB: ${{ github.workspace }}/web
@@ -254,6 +261,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: qa-app-android14
+          name: qa-app-android14-${{ matrix.shard }}
           path: ci-out
           retention-days: 14

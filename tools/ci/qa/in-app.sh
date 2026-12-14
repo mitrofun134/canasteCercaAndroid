@@ -36,6 +36,15 @@ touch "$OUT/.rec"
 REC=$!
 
 PATTERN=$(CC_OUT="$OUT" node "$HERE/cases.js" "$WEB/qa/TEST-CASES.md" ui)
+# Только файлы, где есть автотест с номером выбранного кейса: остальные node --test всё равно запускал бы целиком
+# (14.12: 32 файла из 59). Часть прогона (CC_SHARD=2/4 — у каждой части свой эмулятор): файлы по кругу
+FILES=$(cd "$WEB" && node -e '
+const fs = require("fs"); const re = new RegExp(process.argv[1]);
+const [i, n] = (process.env.CC_SHARD || "1/1").split("/").map(Number);
+const all = fs.readdirSync("qa/e2e").filter((f) => f.endsWith(".test.js") && re.test(fs.readFileSync("qa/e2e/" + f, "utf8"))).sort();
+process.stdout.write(all.filter((f, k) => k % n === i - 1).map((f) => "qa/e2e/" + f).join(" "));' "$PATTERN")
+echo "Файлы автотестов QA${CC_SHARD:+ (часть $CC_SHARD)}: $(echo $FILES | wc -w)"
+[ -n "$FILES" ] || FILES=qa/e2e/ui.test.js
 (cd "$WEB" && npm i --no-save --no-audit --no-fund playwright >/dev/null 2>&1) || echo "::warning::npm i playwright не прошёл"
 
 (
@@ -45,10 +54,13 @@ PATTERN=$(CC_OUT="$OUT" node "$HERE/cases.js" "$WEB/qa/TEST-CASES.md" ui)
       timeout 960 node --test --test-concurrency=1 --test-timeout=600000 --test-name-pattern="$PATTERN" \
       --test-reporter=spec --test-reporter-destination=stdout \
       --test-reporter=junit --test-reporter-destination="$OUT/qa-ui.xml" \
-      qa/e2e/*.test.js
+      $FILES
 ) 2>&1 | tee "$OUT/qa-ui.txt"
 code=${PIPESTATUS[0]}
-node "$HERE/report.js" "$OUT/qa-ui.xml" "${CC_NAME:-QA в приложении}" "$OUT/qa-cases-ui.txt"
+# Кейсы без автотеста считаем только по всему прогону: у части — только её файлы. Оборвали — итог по выводу spec
+CASES="$OUT/qa-cases-ui.txt"
+[ -n "${CC_SHARD:-}" ] && CASES=""
+node "$HERE/report.js" "$OUT/qa-ui.xml" "${CC_NAME:-QA в приложении}" "$CASES" "$OUT/qa-ui.txt"
 
 rm -f "$OUT/.rec"
 adb shell 'for p in $(pidof screenrecord); do kill -2 $p; done' >/dev/null 2>&1
