@@ -260,6 +260,15 @@ with sync_playwright() as p:
     page.evaluate(CLOSE_DIALOG)
     free = page.evaluate(CAN_RELOAD)
     check('перезагрузка ждёт: с открытой панелью — нет, без неё — да', busy is False and free is True, f'{busy} {free}')
+    # Слой поверх страницы, который не <dialog>, — сайт всегда запирает им прокрутку (16.12, разбор записи на iPhone
+    # mini п. 3): приветствие на весь экран, «Modo cocina», поиск, фильтры, большая карта — перезагрузка его закрыла бы
+    locked = {}
+    for cls, on in [('onb-lock', 'documentElement'), ('ck-on', 'documentElement'), ('srch-on', 'body'), ('cm-lock', 'body')]:
+        page.evaluate(f"document.{on}.classList.add('{cls}')")
+        locked[cls] = page.evaluate(CAN_RELOAD)
+        page.evaluate(f"document.{on}.classList.remove('{cls}')")
+    check('перезагрузка ждёт: слой поверх страницы (прокрутка заперта) — нет', all(v is False for v in locked.values()) and page.evaluate(CAN_RELOAD) is True,
+          json.dumps(locked))
     page.evaluate("""(async () => {
       const c = await caches.open('cc-test');
       for (const u of ['/', '/recetas', '/style.css?v=1', '/api/config', '/img/x.png']) await c.put(u, new Response('x'));

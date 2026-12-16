@@ -868,16 +868,21 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Новая версия сайта — незаметно. Свёрнутое приложение — сразу: экран никто не видит. На экране — когда человек
-     * IDLE_MS ничего не трогал, нет открытой панели и курсора в поле; иначе — позже (или когда свернёт). Сразу после
-     * возврата в приложение не перезагружаем: тестер 24.11 — «свернула, открыла — подвисло, ничего не нажимается».
+     * Новая версия сайта — незаметно. Свёрнутое приложение — сразу, если на странице не открыто окно (CAN_RELOAD):
+     * человек свернул на минуту посмотреть карту банка и вернулся — окно способов и отмеченное на месте (16.12; раньше
+     * свёрнутое перезагружалось всегда). Окно открыто — ждём возврата. На экране — когда человек IDLE_MS ничего не
+     * трогал, нет окна и курсора в поле; иначе — позже (или когда свернёт). Сразу после возврата в приложение не
+     * перезагружаем: тестер 24.11 — «свернула, открыла — подвисло, ничего не нажимается».
      */
     private fun reloadWhenSafe() {
         main.removeCallbacks(retryReload)
         if (webGone || !reloadPending) return
         if (!shown) {
-            reloadPending = false
-            web.evaluateJavascript(FRESH_RELOAD, null)
+            web.evaluateJavascript(CAN_RELOAD) { ok ->
+                if (webGone || !reloadPending || shown || ok != "true") return@evaluateJavascript
+                reloadPending = false
+                web.evaluateJavascript(FRESH_RELOAD, null)
+            }
             return
         }
         val idle = SystemClock.elapsedRealtime() - lastTouch
@@ -1523,9 +1528,16 @@ class MainActivity : ComponentActivity() {
                 "for(var i=0;i<n.length;i++){var r=n[i].getBoundingClientRect();" +
                 "if(r.width>0&&r.height>0&&r.bottom>0&&r.top<h)return false;}return true;})()"
 
-        /** Можно ли перезагрузить сейчас: нет открытой панели (<dialog>) и курсора в поле ввода. */
+        /**
+         * Можно ли перезагрузить сейчас: нет открытой панели (<dialog>), курсора в поле ввода и слоя поверх страницы —
+         * у сайта он всегда запирает прокрутку (overflow: hidden у html или body): приветствие на весь экран (onb-lock),
+         * «Modo cocina» (ck-on), поиск (srch-on), фильтры (cm-lock), большая карта (map-big-on). Перезагрузка закрыла бы
+         * его вместе с тем, что человек там выбрал (разбор записи на iPhone mini 16.12, п. 3; T20).
+         */
         const val CAN_RELOAD =
-            "(function(){var a=document.activeElement,t=a&&a.tagName;return !document.querySelector('dialog[open]')&&" +
+            "(function(){var d=document,a=d.activeElement,t=a&&a.tagName,b=d.body;" +
+                "var oh=function(e){if(!e)return false;var s=getComputedStyle(e);return s.overflowY==='hidden'||s.overflow==='hidden';};" +
+                "return !d.querySelector('dialog[open]')&&!oh(d.documentElement)&&!oh(b)&&" +
                 "!(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||(a&&a.isContentEditable));})()"
 
         /**
