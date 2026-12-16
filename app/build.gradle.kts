@@ -106,6 +106,7 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.core.splashscreen)
+    implementation(libs.install.referrer) // T23: откуда поставили (utm_* из ссылки в Play)
     // Цена с ценника (T15): CameraX и ML Kit Text Recognition из Google Play services
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)

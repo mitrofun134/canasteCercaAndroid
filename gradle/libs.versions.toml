@@ -21,6 +21,8 @@ mlkitTextRecognition = "19.0.1"
 firebaseBom = "35.1.0"
 # Firebase (через Google Play services) тянет androidx.fragment 1.0 — lint запрещает его рядом с registerForActivityResult
 fragment = "1.8.5"
+# Откуда поставили приложение (T23): Google Play Install Referrer; новая — Gradle скачает при первой сборке
+installReferrer = "2.2"
 # Тест оболочки на эмуляторе (T7, app/src/androidTest): только для CI и ручного запуска, в приложение не попадает
 androidxTestRunner = "1.6.2"
 uiautomator = "2.3.0"
@@ -36,6 +38,7 @@ androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.r
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 mlkit-text-recognition = { module = "com.google.android.gms:play-services-mlkit-text-recognition", version.ref = "mlkitTextRecognition" }
+install-referrer = { module = "com.android.installreferrer:installreferrer", version.ref = "installReferrer" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
 androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "fragment" }

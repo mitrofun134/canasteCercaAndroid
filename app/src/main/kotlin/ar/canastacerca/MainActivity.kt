@@ -42,6 +42,8 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import com.android.installreferrer.api.InstallReferrerClient
+import com.android.installreferrer.api.InstallReferrerStateListener
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
@@ -304,8 +306,9 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && updatePanel.visibility != View.VISIBLE) showSplash() else hideSplash()
         val link = linkFrom(intent)
         when {
-            savedInstanceState == null && link != null -> web.loadUrl(link)
-            savedInstanceState == null || web.restoreState(savedInstanceState) == null -> web.loadUrl(startUrl())
+            // Первый запуск после установки — сначала метки источника из Play (T23), не дольше InstallSource.WAIT_MS
+            savedInstanceState == null -> withInstallSource(link ?: startUrl()) { web.loadUrl(it) }
+            web.restoreState(savedInstanceState) == null -> web.loadUrl(startUrl())
         }
         watchFirstFrame()
     }
@@ -433,6 +436,46 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildFingerprint(): String = BuildConfig.CANASTA_BASE_URL + "|" + BuildConfig.CANASTA_ACCESS_KEY
+
+    /**
+     * T23: один раз — при первом запуске после установки (и после обновления на эту версию) — спросить у Google Play,
+     * по какой ссылке поставили, и открыть первую страницу с метками (InstallSource): сайт запомнит первое касание (W539).
+     * Ждём не дольше InstallSource.WAIT_MS (под заставкой); Play не ответил, приложение не из Play (adb, эмулятор CI) —
+     * страница без меток. Больше не спрашиваем в любом случае: позже метки уже не первое касание.
+     */
+    private fun withInstallSource(url: String, go: (String) -> Unit) {
+        if (prefs.getBoolean(InstallSource.KEY_DONE, false)) return go(url)
+        prefs.edit().putBoolean(InstallSource.KEY_DONE, true).apply()
+        var sent = false
+        val finish = { referrer: String? ->
+            if (!sent && !isFinishing && !isDestroyed) {
+                sent = true
+                go(InstallSource.withParams(url, InstallSource.params(referrer)))
+            }
+        }
+        val client = runCatching { InstallReferrerClient.newBuilder(this).build() }.getOrNull() ?: return finish(null)
+        main.postDelayed({
+            finish(null)
+            runCatching { client.endConnection() }
+        }, InstallSource.WAIT_MS)
+        runCatching {
+            client.startConnection(object : InstallReferrerStateListener {
+                override fun onInstallReferrerSetupFinished(code: Int) {
+                    val referrer = if (code == InstallReferrerClient.InstallReferrerResponse.OK) {
+                        runCatching { client.installReferrer.installReferrer }.getOrNull()
+                    } else {
+                        null
+                    }
+                    runCatching { client.endConnection() }
+                    main.post { finish(referrer) }
+                }
+
+                override fun onInstallReferrerServiceDisconnected() {
+                    main.post { finish(null) }
+                }
+            })
+        }.onFailure { finish(null) }
+    }
 
     /**
      * Наш сайт: в релизе — только адрес из сборки (`BuildConfig.CANASTA_BASE_URL`), ему мост, камера и местоположение.
